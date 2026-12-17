@@ -9,6 +9,7 @@ const app = express();
 console.log('🚀 Initializing server...');
 
 const allowedOrigins = [
+  ...(process.env.FRONTEND_ORIGINS || '').split(',').map(url => url.trim().replace(/\/+$/, '')).filter(Boolean),
   'https://virtual-city-guesser.vercel.app',
   'http://localhost:8080',
   'http://localhost:3000',

@@ -160,7 +160,7 @@ export const games: Record<string, GameDefinition> = {
   'auto-rush': {
     id: 'auto-rush',
     name: 'Auto Rush: Hyderabad',
-    description: 'Drive an auto-rickshaw across Hyderabad. Grab passengers, dodge buses, and steal fares from your friends!',
+    description: 'Save a Hyderabad cinema across three story chapters. Drive an auto or two cars solo, or compete with friends for fares.',
     icon: CarTaxiFront,
     color: 'bg-gradient-to-br from-amber-400 to-orange-600',
     minPlayers: 1,

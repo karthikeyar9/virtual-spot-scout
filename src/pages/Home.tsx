@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,15 @@ import Navbar from "@/components/Navbar";
 import { useSocket } from "@/hooks/useSocket";
 import { useToast } from "@/hooks/use-toast";
 import { v4 as uuidv4 } from 'uuid';
+
+const tips: Record<string, string> = {
+  "auto-rush": "Use WASD or arrow keys to drive and Space to brake. On touchscreens, hold the road and drag sideways to steer or down to brake and reverse. Follow yellow to a passenger and green to the destination. Stop between fares to switch vehicles. Complete one fare each in Auto, City and Tourer order to finish the story. Progress saves in this browser when storage is available.",
+  "chess": "White moves first. Move a central pawn to open a path for your pieces. Before each move, check whether your opponent can take your queen or put your king in check. Win by trapping their king in checkmate.",
+  "city-guesser": "Look for street signs, road markings and the side of the road cars use. Mark your best guess on the map. The closer your pin lands to the scene, the better your score.",
+  "trivia": "Read all the choices before you commit. The first correct answer earns a speed bonus, so answer quickly when you know it.",
+  "hot-takes": "Pick the option you would actually choose. After the group votes, ask someone on each side to explain their choice before the next prompt.",
+  "emoji-decoder": "Say each symbol aloud. A picture can stand for a sound as well as a word. Try combining the sounds into a title or familiar phrase and type your guess.",
+};
 
 const Home: React.FC = () => {
   const navigate = useNavigate();
@@ -58,7 +67,7 @@ const Home: React.FC = () => {
               <span className="gradient-text">Virtual Spot Scout</span>
             </h1>
             <p className="text-xl text-muted-foreground max-w-2xl mx-auto">
-              Pick a game, create a room, and play with friends! A party game platform for everyone.
+              Drive solo in Auto Rush or share a room link with friends. Play right in your browser.
             </p>
           </div>
 
@@ -67,10 +76,10 @@ const Home: React.FC = () => {
             {gameList.map((game) => {
               const Icon = game.icon;
               return (
-                <Card
+                <Link
                   key={game.id}
-                  className="game-card bg-white/70 backdrop-blur-md border-white/60 cursor-pointer group overflow-hidden"
-                  onClick={() => navigate(`/game/${game.id}/create`)}
+                  className="game-card rounded-lg border shadow-sm focus-visible:ring-4 focus-visible:ring-indigo-500 bg-white/70 backdrop-blur-md border-white/60 cursor-pointer group overflow-hidden"
+                  to={`/game/${game.id}/create`}
                 >
                   <div className={`h-1.5 ${game.color}`} />
                   <CardHeader className="pb-3">
@@ -92,7 +101,7 @@ const Home: React.FC = () => {
                       </span>
                     </div>
                   </CardContent>
-                </Card>
+                </Link>
               );
             })}
           </div>
@@ -146,6 +155,16 @@ const Home: React.FC = () => {
         </div>
       </div>
 
+      <section className="mx-auto w-full max-w-3xl px-5 mt-12" aria-labelledby="play-guide">
+        <h2 id="play-guide" className="font-bold text-2xl mb-3">How to play</h2>
+        <p className="mb-4 text-muted-foreground">Choose a game and enter a nickname. Share the room link with your group. Once everyone is ready, the host can start.</p>
+        {gameList.map(game => (
+          <details key={game.id} className="border-b py-3">
+            <summary className="cursor-pointer font-semibold">{game.name}</summary>
+            <p className="mt-2 text-muted-foreground">{tips[game.id]}</p>
+          </details>
+        ))}
+      </section>
       <footer className="mt-16 text-center text-sm text-muted-foreground pb-4">
         <p>Virtual Spot Scout &copy; {new Date().getFullYear()}</p>
       </footer>

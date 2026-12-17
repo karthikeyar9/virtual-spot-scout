@@ -1,3 +1,5 @@
+import { rides } from "./shift";
+
 // Wire types (mirror backend/games/auto-rush.js) and the driving rules shared
 // by the simulation, the 3D scene and the minimap.
 
@@ -27,19 +29,20 @@ export interface GameMap {
 }
 export interface Passenger { id: number; from: number; to: number; fare: number; carrier: string | null }
 export interface Chai { id: number; x: number; y: number }
-export interface CarSnapshot { x: number; y: number; a: number; s: number; c: number | null; b: number; d: number }
+export interface CarSnapshot { ride?: number; x: number; y: number; a: number; s: number; c: number | null; b: number; d: number }
 export interface Snapshot {
   now: number; endsAt: number; status: 'active' | 'finished';
   cars: Record<string, CarSnapshot>; passengers: Passenger[]; chais: Chai[];
 }
 export interface InitPayload extends Snapshot { map: GameMap; rushHourMs: number; scores: Record<string, number> }
 export type GameEvent =
-  | { type: 'deliver'; by: string; fare: number; stop: string; score: number }
+  | { type: 'deliver'; ride?: number; by: string; fare: number; stop: string; score: number }
   | { type: 'pickup'; by: string; stop: string }
   | { type: 'steal'; by: string; from: string }
   | { type: 'chai'; by: string };
 
 export interface LocalCar {
+  ride?: number;
   x: number; y: number; a: number; s: number;
   steer: number; // smoothed -1..1, drives the body lean
   stunnedUntil: number; busGraceUntil: number; carGraceUntil: number;
@@ -49,8 +52,7 @@ export const CAR_RADIUS = 14;
 export const MAX_SPEED = 250;
 export const BOOST_SPEED = 400;
 export const REVERSE_SPEED = 110;
-export const ACCEL = 300;
-export const TURN_RATE = 2.5;
+
 export const BUS_LENGTH = 76;
 export const BUS_WIDTH = 34;
 export const CAR_LENGTH = 46;
@@ -245,7 +247,7 @@ function touchesVehicle(me: LocalCar, vehicle: Bus, serverNow: number, length: n
     && Math.abs(dy * cos - dx * sin) < width / 2 + CAR_RADIUS - slack;
 }
 
-export interface DriveInput { throttle: number; steer: number }
+export interface DriveInput { brake?: boolean; throttle: number; steer: number }
 export type DriveResult = 'ok' | 'wall' | 'bus' | 'car';
 
 /** Advances the local auto by dt seconds. Returns what it hit, if anything. */
@@ -257,17 +259,23 @@ export function stepCar(me: LocalCar, input: DriveInput, map: GameMap, boosted: 
     return 'ok';
   }
 
-  const top = boosted ? BOOST_SPEED : MAX_SPEED;
-  if (input.throttle > 0) me.s += input.throttle * ACCEL * (boosted ? 1.8 : 1) * dt;
-  else if (input.throttle < 0) me.s += input.throttle * (me.s > 0 ? ACCEL * 2.2 : ACCEL * 0.7) * dt; // brakes bite harder
-  else me.s -= me.s * Math.min(1, 1.1 * dt);
-  if (me.s > top) me.s = Math.max(top, me.s - 420 * dt);
-  me.s = Math.max(me.s, -REVERSE_SPEED);
+  const ride = rides[me.ride ?? 0];
+  const top = boosted ? BOOST_SPEED : ride.top;
+  const speed = Math.abs(me.s);
+  const braking = input.brake || input.throttle * me.s < 0;
+  const drag = 18 + 0.00065 * speed * speed;
+  if (braking || !input.throttle) {
+    me.s = Math.sign(me.s) * Math.max(0, speed - (braking ? 355 : drag) * dt);
+  } else if (input.throttle < 0) {
+    me.s = Math.max(-REVERSE_SPEED, me.s + input.throttle * 95 * dt);
+  } else if (me.s < top) {
+    me.s = Math.min(top, me.s + input.throttle * (boosted ? 265 : ride.power - drag) * dt);
+  }
+  if (me.s > top) me.s = Math.max(top, me.s - 180 * dt);
 
-  me.steer += (input.steer - me.steer) * Math.min(1, dt * 7);
-  // Full lock at low speed, tighter at high speed so it stays controllable
-  const grip = clamp(Math.abs(me.s) / 90, 0, 1) * (1 - 0.35 * clamp(Math.abs(me.s) / BOOST_SPEED, 0, 1));
-  me.a = wrapAngle(me.a + me.steer * TURN_RATE * grip * Math.sign(me.s || 1) * dt);
+  me.steer += (input.steer - me.steer) * (1 - Math.exp(-9 * dt));
+  const grip = clamp(Math.abs(me.s) / 85, 0, 1) / (1 + (speed / 340) ** 2);
+  me.a = wrapAngle(me.a + me.steer * ride.turn * grip * Math.sign(me.s) * dt);
 
   let result: DriveResult = 'ok';
   const nx = me.x + Math.cos(me.a) * me.s * dt;

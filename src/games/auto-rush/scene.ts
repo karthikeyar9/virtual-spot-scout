@@ -3,6 +3,7 @@
 // stays 2D (x, y in map pixels); this file only draws it. World units are
 // metres: 12 map pixels = 1 m, map +x → world +x, map +y → world +z.
 
+import { rides } from "./shift";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
@@ -372,7 +373,7 @@ function neonSign(name: string, color: string) {
 
 // ---- The scene ----
 
-interface CarVisual { group: THREE.Group; body: THREE.Object3D; marker: THREE.Mesh; label: Label; x: number; y: number; a: number }
+interface CarVisual { ride: number; tails: THREE.Mesh[]; group: THREE.Group; body: THREE.Object3D; marker: THREE.Mesh; label: Label; x: number; y: number; a: number }
 interface PassengerVisual { group: THREE.Group; figure: THREE.Group; label: Label }
 
 export class RushScene {
@@ -936,10 +937,20 @@ export class RushScene {
     this.scene.add(this.headlight, this.headlight.target);
   }
 
-  private carVisual(id: string, color: string, x: number, y: number, a: number): CarVisual {
+  private carVisual(ride: number, id: string, color: string, x: number, y: number, a: number): CarVisual {
     let car = this.cars.get(id);
-    if (car) return car;
-    const body = this.templates.auto.clone();
+    const model = ride ? this.templates.cars[ride - 1] : this.templates.auto;
+    if (car) {
+      if (car.ride !== ride) {
+        car.group.remove(car.body);
+        car.body = model.clone();
+        car.group.add(car.body);
+        car.ride = ride;
+        for (const tail of car.tails) tail.position.x = -rides[ride].length / 2;
+      }
+      return car;
+    }
+    const body = model.clone();
     const marker = new THREE.Mesh(
       new THREE.ConeGeometry(0.32, 0.6, 4),
       new THREE.MeshBasicMaterial({ color, toneMapped: false }),
@@ -951,13 +962,13 @@ export class RushScene {
     const tailMaterial = new THREE.MeshBasicMaterial({ color: 0xff2a2a, toneMapped: false });
     const tails = [-0.5, 0.5].map(z => {
       const tail = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.09, 0.16), tailMaterial);
-      tail.position.set(-1.46, 0.62, z);
+      tail.position.set(-rides[ride].length / 2, 0.62, z);
       return tail;
     });
     const group = new THREE.Group();
     group.add(body, marker, label.sprite, ...tails);
     this.scene.add(group);
-    car = { group, body, marker, label, x, y, a };
+    car = { ride, tails, group, body, marker, label, x, y, a };
     this.cars.set(id, car);
     return car;
   }
@@ -982,7 +993,7 @@ export class RushScene {
     const seen = new Set<string>();
     for (const [id, state] of Object.entries(snap.cars)) {
       const mine = id === myId && me;
-      const car = this.carVisual(id, colorFor(snap.cars, id), state.x, state.y, state.a);
+      const car = this.carVisual((mine ? me.ride : state.ride) ?? 0, id, colorFor(snap.cars, id), state.x, state.y, state.a);
       seen.add(id);
       if (mine) { car.x = me.x; car.y = me.y; car.a = me.a; }
       else {
@@ -995,7 +1006,7 @@ export class RushScene {
       car.group.position.set(car.x * S, 0, car.y * S);
       car.group.rotation.y = -car.a;
       // Three-wheelers lean out of corners; a little engine shudder sells the speed
-      car.body.rotation.x = mine ? me.steer * clamp(speed / BOOST_SPEED, 0, 1) * 0.3 : 0;
+      car.body.rotation.x = mine ? me.steer * clamp(speed / BOOST_SPEED, 0, 1) * (car.ride ? 0.11 : 0.3) : 0;
       car.body.position.y = Math.abs(speed) > 20 ? Math.sin(this.time * 38) * 0.012 : 0;
       car.marker.position.y = 2.75 + Math.sin(this.time * 4) * 0.12;
       car.marker.visible = !mine;

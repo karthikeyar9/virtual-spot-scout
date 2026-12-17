@@ -191,7 +191,7 @@ function onStart(room) {
 function snapshot(gs) {
   const cars = {};
   for (const [id, c] of Object.entries(gs.cars)) {
-    cars[id] = { x: Math.round(c.x), y: Math.round(c.y), a: +c.a.toFixed(2), s: Math.round(c.s), c: c.carrying, b: c.boostUntil, d: c.deliveries };
+    cars[id] = { ride: c.ride ?? 0, x: Math.round(c.x), y: Math.round(c.y), a: +c.a.toFixed(2), s: Math.round(c.s), c: c.carrying, b: c.boostUntil, d: c.deliveries };
   }
   return { now: Date.now(), endsAt: gs.endsAt, status: gs.status, cars, passengers: gs.passengers, chais: gs.chais };
 }
@@ -259,7 +259,7 @@ function resolveInteractions(io, roomId, room, playerId) {
       car.carrying = null;
       car.deliveries++;
       gs.passengers = gs.passengers.filter(p => p.id !== passenger.id);
-      event({ type: 'deliver', by: playerId, fare, stop: dest.name, score: player ? player.score : 0 });
+      event({ type: 'deliver', ride: car.ride ?? 0, by: playerId, fare, stop: dest.name, score: player ? player.score : 0 });
       io.to(roomId).emit('playersUpdated', { players: room.players });
     }
   } else {
@@ -323,6 +323,14 @@ function registerEvents(socket, io, rooms) {
     socket.to(roomId).emit('auto-rush:horn', { by: playerId });
   });
 
+  socket.on('auto-rush:ride', ({ roomId, playerId, ride }) => {
+    if (socket.data.roomId !== roomId || socket.data.playerId !== playerId) return;
+    const room = rooms[roomId];
+    if (!isAutoRush(room) || room.gameState.status !== 'active') return;
+    const car = room.gameState.cars[playerId];
+    if (car && [0, 1, 2].includes(ride) && Math.abs(car.s) < 15 && car.carrying == null) car.ride = ride;
+  });
+
   socket.on('auto-rush:pos', ({ roomId, playerId, x, y, a, s }) => {
     const room = rooms[roomId];
     if (!isAutoRush(room) || room.gameState.status !== 'active') return;
@@ -344,7 +352,9 @@ function registerEvents(socket, io, rooms) {
     car.s = Math.max(-MAX_SPEED, Math.min(MAX_SPEED, s));
     car.lastSeen = now;
 
-    resolveInteractions(io, roomId, room, playerId);
+    // Spawn points can also be pickup stops. Let drivers choose a ride first.
+    if (Math.abs(car.s) > 0) car.startedDriving = true;
+    if (car.startedDriving) resolveInteractions(io, roomId, room, playerId);
     ensureTicker(io, rooms, roomId);
   });
 }

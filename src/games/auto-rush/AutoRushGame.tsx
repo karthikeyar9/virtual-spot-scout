@@ -14,6 +14,8 @@ import {
   Point, busPosition, clamp, colorFor, roadIndex, routeLength, routeTo, stepCar,
 } from "./shared";
 
+import { advance, chapters, loadStage, rides, saveKey } from "./shift";
+
 const SEND_INTERVAL_MS = 80;
 
 // What passengers say. Hyderabadi street Hindi, kept friendly.
@@ -43,6 +45,11 @@ const AutoRushGame: React.FC<GameComponentProps> = ({
   roomId, playerId, players, onGameComplete, setPlayers, gameData,
 }) => {
   const { socket, isConnected } = useSocket();
+
+  const [stage, setStage] = useState(loadStage);
+  const progress = useRef(stage);
+  const chapter = chapters[stage];
+  const [ride, setRide] = useState(0);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const minimapRef = useRef<HTMLCanvasElement>(null);
@@ -104,6 +111,10 @@ const AutoRushGame: React.FC<GameComponentProps> = ({
       if (mine && !meRef.current) {
         meRef.current = { x: mine.x, y: mine.y, a: mine.a, s: 0, steer: 0, stunnedUntil: 0, busGraceUntil: Date.now() + 4000, carGraceUntil: Date.now() + 4000 }; // a few safe seconds after spawning
       }
+      if (mine && meRef.current && mine.ride !== meRef.current.ride) {
+        meRef.current.ride = mine.ride ?? 0;
+        setRide(meRef.current.ride);
+      }
     };
 
     const handleInit = (init: InitPayload) => {
@@ -120,6 +131,13 @@ const AutoRushGame: React.FC<GameComponentProps> = ({
       if (event.type === 'deliver') {
         scoresRef.current[event.by] = event.score;
         if (mine) {
+          const next = advance(progress.current, event.ride ?? 0);
+          if (next !== progress.current) {
+            progress.current = next;
+            setStage(next);
+            try { localStorage.setItem(saveKey, String(next)); } catch { /* Session only */ }
+            toast(chapters[next].title, "good");
+          }
           audio.play("cash");
           toast(`+₹${event.fare}  ${pick(DROP_LINES)}`, "good");
         } else {
@@ -219,7 +237,7 @@ const AutoRushGame: React.FC<GameComponentProps> = ({
       const key = e.key.length === 1 ? e.key.toLowerCase() : e.key;
       keysRef.current[key] = false;
     };
-    const onBlur = () => { keysRef.current = {}; };
+    const onBlur = () => { keysRef.current = {}; touchRef.current = null; };
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("keyup", onKeyUp);
     window.addEventListener("blur", onBlur);
@@ -293,11 +311,11 @@ const AutoRushGame: React.FC<GameComponentProps> = ({
             throttle = touch.dy > 45 ? -1 : 1;
             steer = clamp(touch.dx / 70, -1, 1);
           } else {
-            throttle = (keys.ArrowUp || keys.w ? 1 : 0) - (keys.ArrowDown || keys.s || keys[" "] ? 1 : 0);
+            throttle = (keys.ArrowUp || keys.w ? 1 : 0) - (keys.ArrowDown || keys.s ? 1 : 0);
             steer = (keys.ArrowRight || keys.d ? 1 : 0) - (keys.ArrowLeft || keys.a ? 1 : 0);
           }
 
-          const result = stepCar(me, { throttle, steer }, map, boosted, serverNow, dt);
+          const result = stepCar(me, { throttle, steer, brake: keys[" "] }, map, boosted, serverNow, dt);
           if (result === 'bus') {
             audio.play("crash");
             scene.shake(0.9);
@@ -444,7 +462,7 @@ const AutoRushGame: React.FC<GameComponentProps> = ({
       )}
 
       {/* Clock */}
-      <div className="absolute top-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 pointer-events-none">
+      <div className="absolute z-10 top-3 left-1/2 -translate-x-1/2 flex flex-col items-center gap-1 pointer-events-none">
         <div className={cn(
           "px-4 py-1 rounded-full font-mono text-xl font-bold shadow-lg backdrop-blur",
           hud.rush ? "bg-red-600 text-white animate-pulse" : "bg-black/70 text-white"
@@ -455,7 +473,7 @@ const AutoRushGame: React.FC<GameComponentProps> = ({
         <div className="mt-1 flex flex-col items-center gap-1">
           {toasts.map(t => (
             <div key={t.id} className={cn(
-              "px-3 py-1.5 rounded-full text-sm font-semibold shadow-lg whitespace-nowrap animate-in fade-in slide-in-from-top-2",
+              "px-3 py-1.5 rounded-full text-sm font-semibold shadow-lg max-w-[94vw] truncate animate-in fade-in slide-in-from-top-2",
               t.tone === "good" ? "bg-emerald-500 text-white" : t.tone === "bad" ? "bg-red-600 text-white" : "bg-black/75 text-white"
             )}>
               {t.text}
@@ -464,8 +482,24 @@ const AutoRushGame: React.FC<GameComponentProps> = ({
         </div>
       </div>
 
+      <section aria-label="Story and garage" className="absolute top-[7.5rem] sm:top-auto sm:bottom-20 left-3 w-[44vw] sm:w-72 rounded-xl bg-black/80 text-white p-2.5 shadow-lg text-xs">
+        <div className="font-bold text-amber-300" aria-live="polite">{stage < 3 ? `CH ${stage + 1} / 3` : "FINALE"} · {chapter.title}</div>
+        <p className={cn("my-1.5 leading-snug pointer-events-none", hud.kmh >= 4 && "hidden sm:block")}>{chapter.line}</p>
+        <div className="flex gap-1 mt-1 text-[11px] sm:text-xs">
+          {rides.map((vehicle, index) => (
+            <button key={vehicle.name} type="button" aria-pressed={ride === index}
+              disabled={hud.loaded || hud.kmh >= 4}
+              onClick={() => socket?.emit("auto-rush:ride", { roomId, playerId, ride: index })}
+              className={cn("flex-1 rounded-lg py-2 font-bold", ride === index ? "bg-amber-400 text-black" : "bg-white/15 disabled:text-white/60 hover:bg-white/30")}>
+              {vehicle.name}
+            </button>
+          ))}
+        </div>
+        <p className="mt-1 text-[11px] text-white/80">{hud.loaded ? "Drop off to switch" : hud.kmh >= 4 ? "Stop to switch" : "Choose your ride"}</p>
+      </section>
+
       {/* Scoreboard */}
-      <div className="absolute top-3 left-3 bg-black/70 backdrop-blur text-white rounded-xl px-3 py-2 text-sm shadow-lg pointer-events-none max-w-[42vw]">
+      <div className="absolute top-3 left-3 bg-black/70 backdrop-blur text-white rounded-xl px-3 py-2 text-sm shadow-lg pointer-events-none max-w-[36vw] sm:max-w-[42vw] max-h-24 sm:max-h-none overflow-hidden">
         {hud.scores.map((s, i) => (
           <div key={s.id} className={cn("flex items-center gap-2", s.me && "font-bold")}>
             <span className="w-3 text-gray-400">{i + 1}</span>
@@ -491,8 +525,8 @@ const AutoRushGame: React.FC<GameComponentProps> = ({
 
       {/* Minimap */}
       <div className="absolute top-16 right-3 pointer-events-none">
-        <canvas ref={minimapRef} width={480} height={353} className="w-40 sm:w-64 rounded-xl shadow-xl ring-2 ring-white/30" />
-        <div className="mt-1 text-center text-[11px] font-semibold text-white/90 bg-black/60 rounded-md px-2 py-0.5">
+        <canvas ref={minimapRef} width={480} height={353} className="w-[40vw] sm:w-64 rounded-xl shadow-xl ring-2 ring-white/30" />
+        <div className="mt-1 max-w-[40vw] text-center text-[11px] font-semibold text-white/90 bg-black/60 rounded-md px-2 py-0.5">
           {hud.loaded ? "Follow the green line" : "Follow the yellow line"}{hud.distance != null ? ` · ${hud.distance} m` : ""}
         </div>
         {mapRef.current?.attribution && (
@@ -520,13 +554,13 @@ const AutoRushGame: React.FC<GameComponentProps> = ({
 
       {/* Current job */}
       <div className={cn(
-        "absolute bottom-4 left-1/2 -translate-x-1/2 rounded-full px-4 py-2 text-sm font-bold shadow-lg pointer-events-none whitespace-nowrap max-w-[58vw] truncate backdrop-blur",
+        "absolute bottom-4 left-3 sm:left-1/2 sm:-translate-x-1/2 rounded-full px-4 py-2 text-sm font-bold shadow-lg pointer-events-none whitespace-nowrap max-w-[68vw] sm:max-w-[48vw] truncate backdrop-blur",
         hud.loaded ? "bg-emerald-500 text-white" : "bg-amber-400 text-black"
       )}>
-        {hud.status}{hud.distance != null ? ` · ${hud.distance} m` : ""}
+        {hud.status}<span className="hidden sm:inline">{hud.distance != null ? ` · ${hud.distance} m` : ""}</span>
       </div>
 
-      <div className="absolute bottom-4 left-3 text-[11px] text-white/90 bg-black/60 rounded-md px-2 py-1 pointer-events-none hidden md:block">
+      <div className="absolute bottom-4 left-3 text-[11px] text-white/90 bg-black/60 rounded-md px-2 py-1 pointer-events-none hidden xl:block">
         WASD / arrows drive · Space brake · H horn · R radio · M mute
       </div>
 
@@ -536,7 +570,7 @@ const AutoRushGame: React.FC<GameComponentProps> = ({
             <DialogTitle className="flex items-center gap-2">
               <Trophy className="h-5 w-5 text-yellow-500" /> Meter down!
             </DialogTitle>
-            <DialogDescription>Final earnings</DialogDescription>
+            <DialogDescription>Final earnings · {chapter.title} — {chapter.line}</DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
             {[...(finalPlayers ?? [])]

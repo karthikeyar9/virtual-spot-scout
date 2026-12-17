@@ -5,15 +5,12 @@ import { useToast } from '@/hooks/use-toast';
 
 // Get the environment-specific server URL
 const getServerUrl = () => {
+  if (import.meta.env.VITE_SOCKET_SERVER_URL) return import.meta.env.VITE_SOCKET_SERVER_URL;
   // Production environment (deployed on Render)
   if (import.meta.env.PROD) {
     return 'https://virtual-city-guess-backend.onrender.com/';
   }
   
-  // Use environment variable if available
-  if (import.meta.env.VITE_SOCKET_SERVER_URL) {
-    return import.meta.env.VITE_SOCKET_SERVER_URL;
-  }
   
   // Default development URL
   return 'http://localhost:3001';
